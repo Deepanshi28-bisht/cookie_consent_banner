@@ -5,6 +5,12 @@
     "privacyPolicyUrl": "/privacy-policy",
     "privacyPolicyText": "Privacy Policy"
   },
+  "layout": {
+    "noticeType": "banner",
+    "position": "bottom",
+    "preferenceCenter": "center",
+    "categoriesOnFirstLayer": false
+  },
   "categories": [
     {
       "id": "necessary",

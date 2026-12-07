@@ -7,78 +7,149 @@
 
 .cwgt-banner {
   position: fixed;
-  left: 24px;
-  bottom: 24px;
   z-index: 9999;
-  background: #fff;
-  width: 400px;
-  max-width: calc(100% - 48px);
-  border-radius: 12px;
+  background: var(--cky-notice-background, #fff);
+  border: 1px solid var(--cky-notice-border, transparent);
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.18);
   padding: 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+  max-height: 90vh;
+  overflow-y: auto;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
-.cwgt-banner__content {
+.cwgt-banner__main {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
+
+/* --- Layout: set from the dashboard's Layout tab --- */
+
+/* Box: a card in a bottom corner */
+.cwgt-banner--box {
+  bottom: 24px;
+  width: 400px;
+  max-width: calc(100% - 48px);
+  border-radius: 12px;
+}
+.cwgt-banner--box.cwgt-pos-bottom-left { left: 24px; }
+.cwgt-banner--box.cwgt-pos-bottom-right { right: 24px; }
+
+/* Banner: full width along the top or bottom edge */
+.cwgt-banner--banner {
+  left: 0;
+  right: 0;
+  padding: 20px 32px;
+}
+.cwgt-banner--banner.cwgt-pos-bottom { bottom: 0; box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.12); }
+.cwgt-banner--banner.cwgt-pos-top { top: 0; box-shadow: 0 4px 20px rgba(0, 0, 0, 0.12); }
+.cwgt-banner--banner .cwgt-banner__main {
+  flex-direction: row;
+  align-items: center;
+  gap: 32px;
+}
+.cwgt-banner--banner .cwgt-banner__content { flex: 1; }
+
+/* Popup: centred over a dimmed page */
+.cwgt-banner--popup {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 10000;
+  width: 560px;
+  max-width: calc(100% - 32px);
+  border-radius: 12px;
+}
+.cwgt-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(0, 0, 0, 0.5);
+}
+
+/* Categories on the first layer */
+.cwgt-banner__categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--cky-notice-border, #eee);
+}
+.cwgt-inline-category {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--cky-notice-text, #333);
+  cursor: pointer;
+}
+.cwgt-inline-category input { accent-color: var(--cwgt-primary); }
+
+/* Push-down preference centre: opens inside the banner */
+.cwgt-banner__pushdown {
+  margin-top: 14px;
+  border-top: 1px solid var(--cky-notice-border, #eee);
+  color: var(--cky-preference-text, #212121);
+}
+.cwgt-banner__pushdown .cwgt-popup__footer { padding: 16px 0 0; }
 
 
 .cwgt-banner__title {
   margin: 0 0 6px;
   font-size: 16px;
   font-weight: 600;
-  color: #111;
+  color: var(--cky-notice-title, #111);
 }
 
 .cwgt-banner__message {
   margin: 0;
   font-size: 14px;
   line-height: 1.5;
-  color: #444;
+  color: var(--cky-notice-text, #444);
 }
 
 .cwgt-banner__link {
-  color: #1a73e8;
+  color: inherit;
   text-decoration: underline;
 }
 
 .cwgt-banner__actions {
   display: flex;
-  flex-wrap: wrap;
   gap: 10px;
 }
 
 /* ===== Buttons ===== */
+/* Same shape as the dashboard preview (.cky-btn): square corners, medium
+   weight, equal widths in one row, stacked on small screens. */
 .cwgt-btn {
-  padding: 12px 20px;
+  padding: 9px 16px;
+  font-family: inherit;
   font-size: 14px;
-  font-weight: 600;
-  border-radius: 8px;
+  font-weight: 500;
+  line-height: 1.4;
+  border-radius: 2px;
   border: 2px solid transparent;
   cursor: pointer;
   white-space: nowrap;
 }
-.cwgt-btn--solid {
-  background: var(--cwgt-primary);
-  color: #fff;
-}
+/* Button colours come from the dashboard's Colours tab. Banner buttons use
+   the "notice" colours; the preference-centre footer (in the dialog or the
+   push-down panel) uses the "preference" colours. Fallbacks are the
+   original look. */
+.cwgt-banner__actions .cwgt-btn--accept { background: var(--cky-notice-accept-background, var(--cwgt-primary)); color: var(--cky-notice-accept-text, #fff); border-color: var(--cky-notice-accept-border, var(--cwgt-primary)); }
+.cwgt-banner__actions .cwgt-btn--reject { background: var(--cky-notice-reject-background, var(--cwgt-primary)); color: var(--cky-notice-reject-text, #fff); border-color: var(--cky-notice-reject-border, var(--cwgt-primary)); }
+.cwgt-banner__actions .cwgt-btn--customise { background: var(--cky-notice-customise-background, #fff); color: var(--cky-notice-customise-text, var(--cwgt-primary)); border-color: var(--cky-notice-customise-border, var(--cwgt-primary)); }
+.cwgt-popup__footer .cwgt-btn--accept { background: var(--cky-preference-accept-background, var(--cwgt-primary)); color: var(--cky-preference-accept-text, #fff); border-color: var(--cky-preference-accept-border, var(--cwgt-primary)); }
+.cwgt-popup__footer .cwgt-btn--reject { background: var(--cky-preference-reject-background, var(--cwgt-primary)); color: var(--cky-preference-reject-text, #fff); border-color: var(--cky-preference-reject-border, var(--cwgt-primary)); }
+.cwgt-popup__footer .cwgt-btn--save { background: var(--cky-preference-save-background, var(--cwgt-primary)); color: var(--cky-preference-save-text, #fff); border-color: var(--cky-preference-save-border, var(--cwgt-primary)); }
 
-.cwgt-btn--solid:hover {
-  background: var(--cwgt-primary-dark);
-}
-
-.cwgt-btn--outline {
-  background: #fff;
-  color: var(--cwgt-primary);
-  border-color: var(--cwgt-primary);
-}
+.cwgt-btn:hover { filter: brightness(0.92); }
 
 .cwgt-banner__actions .cwgt-btn,
 .cwgt-popup__footer .cwgt-btn {
-  flex: 1 1 100px;
+  flex: 1 1 0;
 }
 
 
@@ -92,7 +163,8 @@
   height: 48px;
   border-radius: 50%;
   border: none;
-  background: #1a1a1a;
+  background: var(--cky-revisit-background, #1a1a1a);
+  color: var(--cky-revisit-icon, #f2c27b);
   font-size: 22px;
   cursor: pointer;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
@@ -103,11 +175,23 @@
 
 /* ===== Responsive ===== */
 @media (max-width: 600px) {
-  .cwgt-banner {
+  .cwgt-banner--box {
     left: 12px;
     right: 12px;
     bottom: 12px;
     width: auto;
+    max-width: none;
+  }
+  .cwgt-banner--banner { padding: 16px; }
+  .cwgt-banner--banner .cwgt-banner__main {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+  }
+  /* One button per row, full width, as in the preview's mobile view. */
+  .cwgt-banner__actions,
+  .cwgt-popup__footer {
+    flex-direction: column;
   }
 }
 
@@ -125,7 +209,9 @@
 }
 
 .cwgt-popup {
-  background: #fff;
+  background: var(--cky-preference-background, #fff);
+  color: var(--cky-preference-text, #212121);
+  border: 1px solid var(--cky-preference-border, transparent);
   width: 100%;
   max-width: 720px;
   max-height: 85vh;
@@ -141,13 +227,14 @@
   align-items: center;
   justify-content: space-between;
   padding: 20px 24px;
-  border-bottom: 1px solid #eee;
+  border-bottom: 1px solid var(--cky-preference-border, #eee);
 }
 
 .cwgt-popup__header h2 {
   margin: 0;
   font-size: 19px;
   font-weight: 700;
+  color: var(--cky-preference-title, #212121);
 }
 
 .cwgt-popup__close {
@@ -157,6 +244,7 @@
   cursor: pointer;
   line-height: 1;
   padding: 4px;
+  color: inherit;
 }
 
 .cwgt-popup__body {
@@ -165,7 +253,7 @@
 }
 
 .cwgt-category {
-  border-bottom: 1px solid #eee;
+  border-bottom: 1px solid var(--cky-preference-border, #eee);
   padding: 20px 0;
 }
 
@@ -185,7 +273,7 @@
 .cwgt-category__desc {
   margin: 6px 0 0;
   font-size: 13px;
-  color: #555;
+  opacity: 0.8;
   line-height: 1.5;
 }
 
@@ -201,7 +289,7 @@
 
 .cwgt-cookie-row {
   padding: 8px;
-  background: #f7f7f7;
+  background: rgba(127, 127, 127, 0.12);
   border-radius: 6px;
   margin-bottom: 6px;
 }
@@ -212,10 +300,10 @@
 }
 .cwgt-popup__intro {
   font-size: 13px;
-  color: #555;
+  opacity: 0.85;
   line-height: 1.6;
   padding: 12px 0;
-  border-bottom: 1px solid #eee;
+  border-bottom: 1px solid var(--cky-preference-border, #eee);
   margin-bottom: 8px;
 }
 
@@ -224,7 +312,7 @@
 }
 
 .cwgt-popup__intro a {
-  color: var(--cwgt-primary);
+  color: inherit;
   cursor: pointer;
   text-decoration: underline;
   display: inline-block;
@@ -249,11 +337,6 @@
   font-size: 13px;
 }
 
-.cwgt-popup__footer .cwgt-btn--outline {
-  background: var(--cwgt-primary);
-  color: #fff;
-  border-color: var(--cwgt-primary);
-}
 
 
 /* ===== Toggle switch ===== */
@@ -273,7 +356,7 @@
 .cwgt-toggle__slider {
   position: absolute;
   inset: 0;
-  background: #ccc;
+  background: var(--cky-preference-toggle-off, #ccc);
   border-radius: 24px;
   transition: 0.2s;
 }
@@ -291,7 +374,7 @@
 }
 
 .cwgt-toggle input:checked + .cwgt-toggle__slider {
-  background: var(--cwgt-primary);
+  background: var(--cky-preference-toggle-on, var(--cwgt-primary));
 }
 
 .cwgt-toggle input:checked + .cwgt-toggle__slider::before {
@@ -306,12 +389,27 @@
 
 .cwgt-popup__footer {
   display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
+  gap: 10px;
   padding: 20px 24px;
-  border-top: 1px solid #eee;
+  border-top: 1px solid var(--cky-preference-border, #eee);
 }
 
-.cwgt-popup__footer .cwgt-btn {
+
+
+/* ===== Preference centre: sidebar ===== */
+.cwgt-overlay--sidebar {
+  justify-content: flex-start;
+  align-items: stretch;
+  padding: 0;
+}
+
+.cwgt-popup--sidebar {
+  max-width: 440px;
+  max-height: none;
+  height: 100%;
+  border-radius: 0;
+}
+
+.cwgt-popup--sidebar .cwgt-popup__body {
   flex: 1;
 }

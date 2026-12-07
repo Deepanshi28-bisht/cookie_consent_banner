@@ -1,16 +1,23 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Cookie Banner Demo</title>
-</head>
-<body>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Cookie Banner Demo</title>
+  </head>
+  <body>
+    <h1>Demo Page</h1>
+    <p>
+      This page is just to test the cookie banner. Scroll down, resize the
+      window, try it on mobile view.
+    </p>
 
-  <h1>Demo Page</h1>
-  <p>This page is just to test the cookie banner. Scroll down, resize the window, try it on mobile view.</p>
-
-<script src="../src/consent-widget.js"></script>
-
-</body>
+    <!-- Replace PASTE_YOUR_ID with the Site ID from the Auth Service dashboard.
+     data-api points at the Auth Service (port 5000 in development). -->
+    <script
+      src="../src/consent-widget.js"
+      data-site-id="PMPePsMFG3CR"
+      data-api="http://localhost:5000"
+    ></script>
+  </body>
 </html>
