@@ -79,6 +79,93 @@
     ],
   };
 
+  // Banner text, published from the Auth Service dashboard's Content tab
+  // and sent with the categories as `content`. These defaults are used for
+  // any field the API (or config.json) leaves out.
+  let DEFAULT_CONTENT = {
+    notice: {
+      title: "We value your privacy",
+      message:
+        'We use cookies to enhance your browsing experience, serve personalised content, and analyse our traffic. By clicking "Accept All", you consent to our use of cookies.',
+      privacyLinkText: "Privacy Policy",
+      privacyLinkUrl: "",
+      acceptLabel: "Accept All",
+      acceptEnabled: true,
+      rejectLabel: "Reject All",
+      rejectEnabled: true,
+      customiseLabel: "Customise",
+      customiseEnabled: true,
+      closeButton: false,
+    },
+    preference: {
+      title: "Customise Consent Preferences",
+      overview:
+        "We use cookies to help you navigate efficiently and perform certain functions. You will find detailed information about all cookies under each consent category below.",
+      saveLabel: "Save My Preferences",
+      showMoreLabel: "Show more",
+      showLessLabel: "Show less",
+    },
+    cookieList: {
+      cookieHeading: "Cookie",
+      durationHeading: "Duration",
+      descriptionHeading: "Description",
+      emptyText: "No cookies to display.",
+    },
+    revisit: {
+      enabled: true,
+      position: "left",
+      hoverText: "Consent Preferences",
+    },
+  };
+
+  // Fields that may legitimately be blank (no URL = no policy link).
+  let BLANK_ALLOWED = { privacyLinkUrl: true };
+
+  // Copies over each known field whose type matches the default; anything
+  // unknown, mistyped or blank falls back to the default.
+  function normalizeContent(content) {
+    let result = {};
+    Object.keys(DEFAULT_CONTENT).forEach(function (section) {
+      let defaults = DEFAULT_CONTENT[section];
+      let values = (content && content[section]) || {};
+      result[section] = {};
+      Object.keys(defaults).forEach(function (key) {
+        let value = values[key];
+        let ok =
+          typeof value === typeof defaults[key] &&
+          (typeof value !== "string" || value.trim() !== "" || BLANK_ALLOWED[key]);
+        result[section][key] = ok ? value : defaults[key];
+      });
+    });
+    if (result.revisit.position !== "right") result.revisit.position = "left";
+    return result;
+  }
+
+  // Older config.json files use `banner: { title, message, privacyPolicyUrl,
+  // privacyPolicyText }`; map that onto content.notice.
+  function contentFromLegacyBanner(banner) {
+    if (!banner) return {};
+    return {
+      notice: {
+        title: banner.title,
+        message: banner.message,
+        privacyLinkText: banner.privacyPolicyText,
+        privacyLinkUrl: banner.privacyPolicyUrl,
+      },
+    };
+  }
+
+  // Only http(s) links (absolute or relative to the page) are used as hrefs.
+  function safeUrl(url) {
+    if (!url) return "";
+    try {
+      let parsed = new URL(url, window.location.href);
+      return /^https?:$/.test(parsed.protocol) ? parsed.href : "";
+    } catch (e) {
+      return "";
+    }
+  }
+
   // How the banner is laid out. Published from the Auth Service dashboard's
   // Layout tab and sent with the categories; config.json "layout" is the
   // fallback when the API can't be reached. Keep these lists in step with
@@ -185,13 +272,19 @@
       .then(function (body) {
         let list = body && body.data && body.data.categories;
         if (!list || !list.length) throw new Error("No categories returned");
-        return { categories: list, layout: body.data.layout, colors: body.data.colors };
+        return {
+          categories: list,
+          layout: body.data.layout,
+          colors: body.data.colors,
+          content: body.data.content,
+        };
       });
   }
 
-  // Turn API categories into the shape the widget renders. The owner's
-  // label/description come from the API; the cookie list for each category
-  // still comes from config.json, matched by key. "necessary" is always on.
+  // Turn API categories into the shape the widget renders. Label,
+  // description and cookie list come from the API; config.json fills in
+  // only what an older API leaves out (matched by key). "necessary" is
+  // always on.
   function mergeCategories(remote, localCategories) {
     let localById = {};
     localCategories.forEach(function (cat) {
@@ -210,7 +303,7 @@
           name: cat.label || local.name || cat.key,
           description: cat.description || local.description || "",
           required: cat.key === "necessary",
-          cookies: local.cookies || [],
+          cookies: Array.isArray(cat.cookies) ? cat.cookies : local.cookies || [],
         };
       });
   }
@@ -218,6 +311,7 @@
   function loadConfig() {
     return loadLocalConfig().then(function (config) {
       config.layout = normalizeLayout(config.layout);
+      config.content = normalizeContent(config.content || contentFromLegacyBanner(config.banner));
       if (!SITE_ID) return config;
 
       return loadRemoteCategories()
@@ -226,6 +320,7 @@
           // Older Auth Service versions send no layout: keep config.json's.
           if (remote.layout) config.layout = normalizeLayout(remote.layout);
           if (remote.colors) config.colors = remote.colors;
+          if (remote.content) config.content = normalizeContent(remote.content);
           return config;
         })
         .catch(function (err) {
@@ -259,21 +354,25 @@
     return consent;
   }
 
+  function createButton(className, id, label) {
+    let button = document.createElement("button");
+    button.type = "button";
+    button.className = "cwgt-btn " + className;
+    button.id = id;
+    button.textContent = label;
+    return button;
+  }
+
   function createBannerElement(config) {
     let layout = config.layout;
+    let notice = config.content.notice;
     let banner = document.createElement("div");
     banner.id = "cwgt-banner";
     banner.className =
       "cwgt-banner cwgt-banner--" + layout.noticeType + " cwgt-pos-" + layout.position;
+    if (notice.closeButton) banner.className += " cwgt-banner--has-close";
     banner.setAttribute("role", "dialog");
-    banner.setAttribute("aria-label", "Cookie consent");
-
-    // With categories on the first layer the visitor ticks them right here,
-    // so "Customise" becomes "Save" (the floating icon still opens the
-    // full preference centre later).
-    let secondaryButton = layout.categoriesOnFirstLayer
-      ? '<button type="button" class="cwgt-btn cwgt-btn--customise" id="cwgt-save">Save</button>'
-      : '<button type="button" class="cwgt-btn cwgt-btn--customise" id="cwgt-customise" aria-expanded="false">Customise</button>';
+    banner.setAttribute("aria-label", notice.title);
 
     banner.innerHTML =
       '<div class="cwgt-banner__main">' +
@@ -281,27 +380,58 @@
       '<h2 class="cwgt-banner__title"></h2>' +
       '<p class="cwgt-banner__message"></p>' +
       "</div>" +
-      '<div class="cwgt-banner__actions">' +
-      secondaryButton +
-      '<button type="button" class="cwgt-btn cwgt-btn--reject" id="cwgt-reject">Reject All</button>' +
-      '<button type="button" class="cwgt-btn cwgt-btn--accept" id="cwgt-accept">Accept All</button>' +
-      "</div>" +
+      '<div class="cwgt-banner__actions"></div>' +
       "</div>";
+
+    // With categories on the first layer the visitor ticks them right here,
+    // so "Customise" becomes "Save" (the floating icon still opens the
+    // full preference centre later). Save is always shown there, since the
+    // ticks would be useless without it.
+    let actions = banner.querySelector(".cwgt-banner__actions");
+    if (layout.categoriesOnFirstLayer) {
+      actions.appendChild(createButton("cwgt-btn--customise", "cwgt-save", "Save"));
+    } else if (notice.customiseEnabled) {
+      let customise = createButton("cwgt-btn--customise", "cwgt-customise", notice.customiseLabel);
+      customise.setAttribute("aria-expanded", "false");
+      actions.appendChild(customise);
+    }
+    if (notice.rejectEnabled) {
+      actions.appendChild(createButton("cwgt-btn--reject", "cwgt-reject", notice.rejectLabel));
+    }
+    if (notice.acceptEnabled) {
+      actions.appendChild(createButton("cwgt-btn--accept", "cwgt-accept", notice.acceptLabel));
+    }
+    if (!actions.children.length) actions.remove();
 
     if (layout.categoriesOnFirstLayer) {
       banner.appendChild(buildInlineCategories(config));
     }
 
-    banner.querySelector(".cwgt-banner__title").textContent = config.banner.title;
+    if (notice.closeButton) {
+      let close = document.createElement("button");
+      close.type = "button";
+      close.id = "cwgt-close";
+      close.className = "cwgt-banner__close";
+      close.setAttribute("aria-label", "Close");
+      close.innerHTML = "&times;";
+      banner.appendChild(close);
+    }
+
+    banner.querySelector(".cwgt-banner__title").textContent = notice.title;
 
     let messageEl = banner.querySelector(".cwgt-banner__message");
-    messageEl.textContent = config.banner.message + " ";
+    messageEl.textContent = notice.message;
 
-    let link = document.createElement("a");
-    link.href = config.banner.privacyPolicyUrl;
-    link.className = "cwgt-banner__link";
-    link.textContent = config.banner.privacyPolicyText;
-    messageEl.appendChild(link);
+    // No URL set in the dashboard means no policy link.
+    let href = safeUrl(notice.privacyLinkUrl);
+    if (href) {
+      messageEl.appendChild(document.createTextNode(" "));
+      let link = document.createElement("a");
+      link.href = href;
+      link.className = "cwgt-banner__link";
+      link.textContent = notice.privacyLinkText;
+      messageEl.appendChild(link);
+    }
 
     return banner;
   }
@@ -352,13 +482,28 @@
     }
     document.body.appendChild(banner);
 
-    banner.querySelector("#cwgt-accept").addEventListener("click", function () {
-      finishBanner(allowAllConsent(config));
-    });
+    let acceptButton = banner.querySelector("#cwgt-accept");
+    if (acceptButton) {
+      acceptButton.addEventListener("click", function () {
+        finishBanner(allowAllConsent(config));
+      });
+    }
 
-    banner.querySelector("#cwgt-reject").addEventListener("click", function () {
-      finishBanner(necessaryOnlyConsent(config));
-    });
+    let rejectButton = banner.querySelector("#cwgt-reject");
+    if (rejectButton) {
+      rejectButton.addEventListener("click", function () {
+        finishBanner(necessaryOnlyConsent(config));
+      });
+    }
+
+    // Closing the notice without choosing counts as "necessary only", so
+    // nothing optional is ever set without a clear yes.
+    let closeButton = banner.querySelector("#cwgt-close");
+    if (closeButton) {
+      closeButton.addEventListener("click", function () {
+        finishBanner(necessaryOnlyConsent(config));
+      });
+    }
 
     let saveButton = banner.querySelector("#cwgt-save");
     if (saveButton) {
@@ -385,7 +530,7 @@
     let panel = banner.querySelector(".cwgt-banner__pushdown");
     if (panel) {
       panel.remove();
-      button.textContent = "Customise";
+      button.textContent = config.content.notice.customiseLabel;
       button.setAttribute("aria-expanded", "false");
       return;
     }
@@ -393,7 +538,7 @@
     panel = document.createElement("div");
     panel.className = "cwgt-banner__pushdown";
     config.categories.forEach(function (cat) {
-      panel.appendChild(buildCategoryRow(cat, getConsent()));
+      panel.appendChild(buildCategoryRow(cat, getConsent(), config.content));
     });
     panel.appendChild(buildPreferenceFooter(panel, config, finishBanner));
     banner.appendChild(panel);
@@ -406,10 +551,21 @@
   function buildPreferenceFooter(container, config, onDone) {
     let footer = document.createElement("div");
     footer.className = "cwgt-popup__footer";
-    footer.innerHTML =
-      '<button type="button" class="cwgt-btn cwgt-btn--reject" data-action="reject">Reject All</button>' +
-      '<button type="button" class="cwgt-btn cwgt-btn--save" data-action="save">Save My Preferences</button>' +
-      '<button type="button" class="cwgt-btn cwgt-btn--accept" data-action="accept">Accept All</button>';
+    // The notice's Accept/Reject labels are reused here. All three buttons
+    // stay in the preference centre even if the notice hides one.
+    let content = config.content;
+    [
+      ["cwgt-btn--reject", "reject", content.notice.rejectLabel],
+      ["cwgt-btn--save", "save", content.preference.saveLabel],
+      ["cwgt-btn--accept", "accept", content.notice.acceptLabel],
+    ].forEach(function (spec) {
+      let button = document.createElement("button");
+      button.type = "button";
+      button.className = "cwgt-btn " + spec[0];
+      button.setAttribute("data-action", spec[1]);
+      button.textContent = spec[2];
+      footer.appendChild(button);
+    });
 
     footer.addEventListener("click", function (e) {
       let button = e.target.closest("[data-action]");
@@ -422,7 +578,8 @@
     return footer;
   }
 
-  function buildCategoryRow(cat, currentConsent) {
+  function buildCategoryRow(cat, currentConsent, content) {
+    let labels = content.cookieList;
     var row = document.createElement("div");
     row.className = "cwgt-category";
 
@@ -460,19 +617,34 @@
     var cookiesEl = row.querySelector(".cwgt-category__cookies");
     var chevronEl = row.querySelector(".cwgt-category__chevron");
 
-    (cat.cookies || []).forEach(function (cookie) {
+    let cookies = (cat.cookies || []).filter(function (cookie) {
+      return cookie && typeof cookie === "object";
+    });
+
+    cookies.forEach(function (cookie) {
       var cookieRow = document.createElement("div");
       cookieRow.className = "cwgt-cookie-row";
-      cookieRow.innerHTML =
-        "<div><strong>Name:</strong> </div>" +
-        "<div><strong>Duration:</strong> </div>" +
-        "<div><strong>Description:</strong> </div>";
-      var fields = cookieRow.querySelectorAll("div");
-      fields[0].appendChild(document.createTextNode(cookie.name));
-      fields[1].appendChild(document.createTextNode(cookie.duration));
-      fields[2].appendChild(document.createTextNode(cookie.description));
+      [
+        [labels.cookieHeading, cookie.name],
+        [labels.durationHeading, cookie.duration],
+        [labels.descriptionHeading, cookie.description],
+      ].forEach(function (field) {
+        let line = document.createElement("div");
+        let heading = document.createElement("strong");
+        heading.textContent = field[0] + ":";
+        line.appendChild(heading);
+        line.appendChild(document.createTextNode(" " + (field[1] == null ? "" : field[1])));
+        cookieRow.appendChild(line);
+      });
       cookiesEl.appendChild(cookieRow);
     });
+
+    if (!cookies.length) {
+      let empty = document.createElement("p");
+      empty.className = "cwgt-cookie-empty";
+      empty.textContent = labels.emptyText;
+      cookiesEl.appendChild(empty);
+    }
 
     row
       .querySelector(".cwgt-category__row")
@@ -503,6 +675,65 @@
     return consent;
   }
 
+  // The overview arrives as one block of text. The first paragraph (or,
+  // with no line breaks, the first two sentences) shows straight away; the
+  // rest sits behind "Show more".
+  function splitOverview(text) {
+    let paragraphs = text.split(/\n\s*\n|\n/).map(function (p) {
+      return p.trim();
+    }).filter(Boolean);
+    if (paragraphs.length > 1) {
+      return { lead: [paragraphs[0]], more: paragraphs.slice(1) };
+    }
+    let sentences = text.match(/[^.!?]+(?:[.!?]+["')\]]*|$)\s*/g) || [text];
+    let lead = sentences.slice(0, 2).join("").trim();
+    let more = sentences.slice(2).join("").trim();
+    return { lead: [lead], more: more ? [more] : [] };
+  }
+
+  function buildIntro(pref) {
+    let intro = document.createElement("div");
+    intro.className = "cwgt-popup__intro";
+    let parts = splitOverview(pref.overview);
+
+    function addParagraphs(parent, list) {
+      list.forEach(function (text) {
+        let p = document.createElement("p");
+        p.textContent = text;
+        parent.appendChild(p);
+      });
+    }
+
+    addParagraphs(intro, parts.lead);
+    if (!parts.more.length) return intro;
+
+    let more = document.createElement("div");
+    more.className = "cwgt-popup__intro-more";
+    more.style.display = "none";
+    addParagraphs(more, parts.more);
+    intro.appendChild(more);
+
+    let toggle = document.createElement("a");
+    toggle.className = "cwgt-popup__intro-toggle";
+    toggle.setAttribute("role", "button");
+    toggle.tabIndex = 0;
+    toggle.textContent = pref.showMoreLabel;
+    function flip() {
+      let isHidden = more.style.display === "none";
+      more.style.display = isHidden ? "block" : "none";
+      toggle.textContent = isHidden ? pref.showLessLabel : pref.showMoreLabel;
+    }
+    toggle.addEventListener("click", flip);
+    toggle.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        flip();
+      }
+    });
+    intro.appendChild(toggle);
+    return intro;
+  }
+
   function closePopup() {
     let overlay = document.getElementById("cwgt-overlay");
     if (overlay) overlay.remove();
@@ -526,36 +757,22 @@
     popup.setAttribute("role", "dialog");
     popup.setAttribute("aria-modal", "true");
 
+    let pref = config.content.preference;
+    popup.setAttribute("aria-label", pref.title);
+
     popup.innerHTML =
       '<div class="cwgt-popup__header">' +
-      "<h2>Customise Consent Preferences</h2>" +
+      "<h2></h2>" +
       '<button type="button" class="cwgt-popup__close" aria-label="Close">&times;</button>' +
       "</div>" +
-           '<div class="cwgt-popup__body">' +
-        '<div class="cwgt-popup__intro">' +
-          "<p>We use cookies to help you navigate efficiently and perform certain functions. You will find detailed information about all cookies under each consent category below.</p>" +
-          '<div class="cwgt-popup__intro-more" style="display:none;">' +
-            '<p>The cookies that are categorised as "Necessary" are stored on your browser as they are essential for enabling the basic functionalities of the site.</p>' +
-            "<p>We also use third-party cookies that help us analyse how you use this website, store your preferences, and provide the content and advertisements that are relevant to you. These cookies will only be stored in your browser with your prior consent.</p>" +
-            "<p>You can choose to enable or disable some or all of these cookies but disabling some of them may affect your browsing experience.</p>" +
-          "</div>" +
-          '<a class="cwgt-popup__intro-toggle">Show more</a>' +
-        "</div>" +
-      "</div>";
+      '<div class="cwgt-popup__body"></div>';
+    popup.querySelector(".cwgt-popup__header h2").textContent = pref.title;
 
     let body = popup.querySelector(".cwgt-popup__body");
+    body.appendChild(buildIntro(pref));
     config.categories.forEach(function (cat) {
-      body.appendChild(buildCategoryRow(cat, currentConsent));
+      body.appendChild(buildCategoryRow(cat, currentConsent, config.content));
     });
-
-      popup
-      .querySelector(".cwgt-popup__intro-toggle")
-      .addEventListener("click", function (e) {
-        var more = popup.querySelector(".cwgt-popup__intro-more");
-        var isHidden = more.style.display === "none";
-        more.style.display = isHidden ? "block" : "none";
-        e.target.textContent = isHidden ? "Show less" : "Show more";
-      });
 
 
     overlay.appendChild(popup);
@@ -579,15 +796,16 @@
     });
   }
 
-  function getOrCreateFloatingIcon() {
+  function getOrCreateFloatingIcon(revisit) {
     let icon = document.getElementById("cwgt-floating-icon");
     if (icon) return icon;
 
     icon = document.createElement("button");
     icon.type = "button";
     icon.id = "cwgt-floating-icon";
-    icon.className = "cwgt-floating-icon";
-    icon.setAttribute("aria-label", "Cookie preferences");
+    icon.className = "cwgt-floating-icon cwgt-floating-icon--" + revisit.position;
+    icon.setAttribute("aria-label", revisit.hoverText);
+    icon.title = revisit.hoverText;
     icon.style.display = "none";
     // An SVG, not the 🍪 emoji, so the "Icon" colour from the dashboard applies.
     icon.innerHTML =
@@ -597,13 +815,16 @@
     return icon;
   }
 
+  // Only shows the icon if setupFloatingIcon created it (revisit enabled).
   function updateFloatingIcon() {
-    let icon = getOrCreateFloatingIcon();
+    let icon = document.getElementById("cwgt-floating-icon");
+    if (!icon) return;
     icon.style.display = getConsent() ? "flex" : "none";
   }
 
   function setupFloatingIcon(config) {
-    let icon = getOrCreateFloatingIcon();
+    if (!config.content.revisit.enabled) return;
+    let icon = getOrCreateFloatingIcon(config.content.revisit);
     icon.addEventListener("click", function () {
       openPopup(config);
     });

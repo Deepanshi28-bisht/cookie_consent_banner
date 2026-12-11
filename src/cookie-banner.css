@@ -173,6 +173,32 @@
   justify-content: center;
 }
 
+.cwgt-floating-icon--right {
+  left: auto;
+  right: 20px;
+}
+
+/* Close (×) on the notice, shown when enabled in the Content tab. */
+.cwgt-banner--has-close { padding-right: 48px; }
+.cwgt-banner--banner.cwgt-banner--has-close { padding-right: 56px; }
+.cwgt-banner__close {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  background: none;
+  border: none;
+  padding: 4px;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  color: var(--cky-notice-text, #444);
+}
+
+.cwgt-cookie-empty {
+  margin: 0;
+  opacity: 0.75;
+}
+
 /* ===== Responsive ===== */
 @media (max-width: 600px) {
   .cwgt-banner--box {
