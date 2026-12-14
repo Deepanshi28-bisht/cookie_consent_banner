@@ -2,7 +2,20 @@
   "use strict";
 
   let COOKIE_NAME = "cc_consent";
-  let COOKIE_DAYS = 365;
+
+  // General tab: which law the banner follows, how long consent lasts, and
+  // whether the page reloads once the visitor chooses. Replaced by the
+  // site's values in init(); config.json-only sites keep these.
+  let DEFAULT_GENERAL = {
+    consentTemplate: "gdpr", // "gdpr" (opt-in) | "us" (opt-out) | "gdpr_us" (by visitor region)
+    geoTarget: "worldwide",  // "worldwide" | "us" | "countries": who sees the banner at all
+    geoCountries: [],        // ISO codes, with geoTarget "countries"
+    geoTimeZones: [],        // their time zones, sent by the API
+    showBanner: true,
+    consentExpiryDays: 365,
+    reloadOnConsent: false,
+  };
+  let general = DEFAULT_GENERAL;
 
   function setCookie(name, value, days) {
     let expires = new Date();
@@ -32,7 +45,7 @@
   }
 
   function saveConsent(consentObj) {
-    setCookie(COOKIE_NAME, JSON.stringify(consentObj), COOKIE_DAYS);
+    setCookie(COOKIE_NAME, JSON.stringify(consentObj), general.consentExpiryDays);
   }
 
   // Figure out where this script file lives, so config.json and the
@@ -58,6 +71,89 @@
     (scriptEl && scriptEl.getAttribute("data-api")) ||
     DEFAULT_API_BASE
   ).replace(/\/+$/, "");
+
+  // Optional script-tag overrides, mainly for testing:
+  //   data-region="us" | "eu"  : which banner "GDPR & US State Laws" shows
+  //   data-country="DE"        : treat the visitor as being in this country
+  let REGION_OVERRIDE = ((scriptEl && scriptEl.getAttribute("data-region")) || "").toLowerCase();
+  let COUNTRY_OVERRIDE = ((scriptEl && scriptEl.getAttribute("data-country")) || "").toUpperCase();
+
+  // No IP lookup, so the browser's time zone decides. Same list as the Auth
+  // Service's banner.js, legacy names included.
+  let US_TIME_ZONE = /^(America\/(New_York|Detroit|Chicago|Denver|Phoenix|Los_Angeles|Anchorage|Juneau|Sitka|Metlakatla|Yakutat|Nome|Adak|Boise|Menominee|Indiana\/[A-Za-z_]+|Kentucky\/[A-Za-z_]+|North_Dakota\/[A-Za-z_]+|Indianapolis|Louisville)|Pacific\/Honolulu|US\/[A-Za-z_-]+)$/;
+
+  function visitorTimeZone() {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+    } catch (e) {
+      return "";
+    }
+  }
+
+  function isUsVisitor() {
+    if (REGION_OVERRIDE === "us") return true;
+    if (REGION_OVERRIDE === "eu") return false;
+    if (COUNTRY_OVERRIDE) return COUNTRY_OVERRIDE === "US";
+    return US_TIME_ZONE.test(visitorTimeZone());
+  }
+
+  // Geo-target: does this visitor get a banner at all?
+  // An unknown zone (e.g. plain "UTC") counts as outside a US or country target.
+  function isInGeoTarget(settings) {
+    if (settings.geoTarget === "us") return isUsVisitor();
+    if (settings.geoTarget === "countries") {
+      if (COUNTRY_OVERRIDE) return settings.geoCountries.indexOf(COUNTRY_OVERRIDE) !== -1;
+      return settings.geoTimeZones.indexOf(visitorTimeZone()) !== -1;
+    }
+    return true;
+  }
+
+  // Unknown template -> gdpr; unknown geo-target -> worldwide; expiry a whole
+  // number from 1 to 3650, else 365; showBanner is on unless exactly false.
+  function normalizeGeneral(value) {
+    value = value || {};
+    let days = value.consentExpiryDays;
+    let strings = function (list) {
+      return Array.isArray(list)
+        ? list.filter(function (s) {
+            return typeof s === "string";
+          })
+        : [];
+    };
+    return {
+      consentTemplate:
+        ["gdpr", "us", "gdpr_us"].indexOf(value.consentTemplate) !== -1
+          ? value.consentTemplate
+          : DEFAULT_GENERAL.consentTemplate,
+      geoTarget:
+        ["worldwide", "us", "countries"].indexOf(value.geoTarget) !== -1
+          ? value.geoTarget
+          : DEFAULT_GENERAL.geoTarget,
+      geoCountries: strings(value.geoCountries).map(function (c) {
+        return c.toUpperCase();
+      }),
+      geoTimeZones: strings(value.geoTimeZones),
+      showBanner: value.showBanner !== false,
+      consentExpiryDays:
+        Number.isInteger(days) && days >= 1 && days <= 3650
+          ? days
+          : DEFAULT_GENERAL.consentExpiryDays,
+      reloadOnConsent: value.reloadOnConsent === true,
+    };
+  }
+
+  // "gdpr":    opt-in, Accept / Reject / Customise.
+  // "us":      opt-out, everything on until the visitor says "Do Not Sell".
+  // "gdpr_us": US visitors get "us", everyone else "gdpr" (as in CookieYes).
+  function consentMode(settings) {
+    if (settings.consentTemplate === "us") return "us";
+    if (settings.consentTemplate === "gdpr_us" && isUsVisitor()) return "us";
+    return "gdpr";
+  }
+
+  // Footer links may call this before the config loads, or when the banner
+  // is hidden for this visitor. init() replaces it.
+  window.revisitCkyConsent = function () {};
 
   // Used only if config.json itself can't be loaded.
   let DEFAULT_CONFIG = {
@@ -115,6 +211,14 @@
       enabled: true,
       position: "left",
       hoverText: "Consent Preferences",
+    },
+    // Used only by the US State Laws (opt-out) notice.
+    optOut: {
+      linkLabel: "Do Not Sell or Share My Personal Information",
+      title: "Opt-out Preferences",
+      description:
+        "We use third-party cookies that help us analyse how you use this website, store your preferences, and provide the content and advertisements that are relevant to you. You can opt out of the sale or sharing of your personal information by ticking the box below and saving.",
+      cancelLabel: "Cancel",
     },
   };
 
@@ -277,6 +381,7 @@
           layout: body.data.layout,
           colors: body.data.colors,
           content: body.data.content,
+          general: body.data.general,
         };
       });
   }
@@ -312,10 +417,12 @@
     return loadLocalConfig().then(function (config) {
       config.layout = normalizeLayout(config.layout);
       config.content = normalizeContent(config.content || contentFromLegacyBanner(config.banner));
+      config.general = normalizeGeneral(config.general);
       if (!SITE_ID) return config;
 
       return loadRemoteCategories()
         .then(function (remote) {
+          if (remote.general) config.general = normalizeGeneral(remote.general);
           config.categories = mergeCategories(remote.categories, config.categories);
           // Older Auth Service versions send no layout: keep config.json's.
           if (remote.layout) config.layout = normalizeLayout(remote.layout);
@@ -366,11 +473,14 @@
   function createBannerElement(config) {
     let layout = config.layout;
     let notice = config.content.notice;
+    let isUs = config.mode === "us";
+    // A US notice has no buttons, so it always gets the [X] to dismiss it.
+    let hasClose = isUs || notice.closeButton;
     let banner = document.createElement("div");
     banner.id = "cwgt-banner";
     banner.className =
       "cwgt-banner cwgt-banner--" + layout.noticeType + " cwgt-pos-" + layout.position;
-    if (notice.closeButton) banner.className += " cwgt-banner--has-close";
+    if (hasClose) banner.className += " cwgt-banner--has-close";
     banner.setAttribute("role", "dialog");
     banner.setAttribute("aria-label", notice.title);
 
@@ -387,8 +497,12 @@
     // so "Customise" becomes "Save" (the floating icon still opens the
     // full preference centre later). Save is always shown there, since the
     // ticks would be useless without it.
+    // US State Laws (opt-out): no Accept / Reject / Customise; the "Do Not
+    // Sell" link below the message is the only choice.
     let actions = banner.querySelector(".cwgt-banner__actions");
-    if (layout.categoriesOnFirstLayer) {
+    if (isUs) {
+      actions.remove();
+    } else if (layout.categoriesOnFirstLayer) {
       actions.appendChild(createButton("cwgt-btn--customise", "cwgt-save", "Save"));
     } else if (notice.customiseEnabled) {
       let customise = createButton("cwgt-btn--customise", "cwgt-customise", notice.customiseLabel);
@@ -401,13 +515,13 @@
     if (notice.acceptEnabled) {
       actions.appendChild(createButton("cwgt-btn--accept", "cwgt-accept", notice.acceptLabel));
     }
-    if (!actions.children.length) actions.remove();
+    if (actions.isConnected && !actions.children.length) actions.remove();
 
-    if (layout.categoriesOnFirstLayer) {
+    if (!isUs && layout.categoriesOnFirstLayer) {
       banner.appendChild(buildInlineCategories(config));
     }
 
-    if (notice.closeButton) {
+    if (hasClose) {
       let close = document.createElement("button");
       close.type = "button";
       close.id = "cwgt-close";
@@ -422,18 +536,31 @@
     let messageEl = banner.querySelector(".cwgt-banner__message");
     messageEl.textContent = notice.message;
 
-    // No URL set in the dashboard means no policy link.
-    let href = safeUrl(notice.privacyLinkUrl);
-    if (href) {
-      messageEl.appendChild(document.createTextNode(" "));
-      let link = document.createElement("a");
-      link.href = href;
-      link.className = "cwgt-banner__link";
-      link.textContent = notice.privacyLinkText;
-      messageEl.appendChild(link);
+    appendPolicyLink(messageEl, notice);
+
+    if (isUs) {
+      let dns = document.createElement("button");
+      dns.type = "button";
+      dns.id = "cwgt-optout-link";
+      dns.className = "cwgt-banner__dns";
+      dns.textContent = config.content.optOut.linkLabel;
+      messageEl.appendChild(document.createElement("br"));
+      messageEl.appendChild(dns);
     }
 
     return banner;
+  }
+
+  // " Cookie Policy" after the text. No URL set in the dashboard means no link.
+  function appendPolicyLink(el, notice) {
+    let href = safeUrl(notice.privacyLinkUrl);
+    if (!href) return;
+    el.appendChild(document.createTextNode(" "));
+    let link = document.createElement("a");
+    link.href = href;
+    link.className = "cwgt-banner__link";
+    link.textContent = notice.privacyLinkText;
+    el.appendChild(link);
   }
 
   // Checkboxes shown in the banner itself when categoriesOnFirstLayer is on.
@@ -465,6 +592,10 @@
 
   function finishBanner(consentObj) {
     saveConsent(consentObj);
+    if (general.reloadOnConsent) {
+      window.location.reload();
+      return;
+    }
     closePopup();
     removeBanner();
     updateFloatingIcon();
@@ -496,12 +627,23 @@
       });
     }
 
-    // Closing the notice without choosing counts as "necessary only", so
-    // nothing optional is ever set without a clear yes.
+    // Closing the notice without choosing:
+    //   GDPR: counts as "necessary only", so nothing optional is set
+    //         without a clear yes.
+    //   US:   keeps the opt-out defaults, so everything stays allowed.
     let closeButton = banner.querySelector("#cwgt-close");
     if (closeButton) {
       closeButton.addEventListener("click", function () {
-        finishBanner(necessaryOnlyConsent(config));
+        finishBanner(
+          config.mode === "us" ? allowAllConsent(config) : necessaryOnlyConsent(config)
+        );
+      });
+    }
+
+    let optOutLink = banner.querySelector("#cwgt-optout-link");
+    if (optOutLink) {
+      optOutLink.addEventListener("click", function () {
+        openOptOut(config);
       });
     }
 
@@ -775,10 +917,15 @@
     });
 
 
+    popup.appendChild(buildPreferenceFooter(popup, config, finishBanner));
+    mountOverlay(overlay, popup);
+  }
+
+  // Shows the dialog and wires the ways to dismiss it: [X], a click on the
+  // backdrop, and Escape. Dismissing never saves.
+  function mountOverlay(overlay, popup) {
     overlay.appendChild(popup);
     document.body.appendChild(overlay);
-
-    popup.appendChild(buildPreferenceFooter(popup, config, finishBanner));
 
     popup
       .querySelector(".cwgt-popup__close")
@@ -789,11 +936,79 @@
     });
 
     document.addEventListener("keydown", function escHandler(e) {
-      if (e.key === "Escape") {
+      if (!document.getElementById("cwgt-overlay")) {
+        document.removeEventListener("keydown", escHandler);
+      } else if (e.key === "Escape") {
         closePopup();
         document.removeEventListener("keydown", escHandler);
       }
     });
+  }
+
+  // Opted out = any optional category switched off in the saved consent.
+  function isOptedOut(config) {
+    let consent = getConsent();
+    if (!consent) return false;
+    return config.categories.some(function (cat) {
+      return !cat.required && consent[cat.id] === false;
+    });
+  }
+
+  // US State Laws: one "Do Not Sell" checkbox instead of per-category
+  // toggles. Always the centred dialog, whatever preferenceCenter is.
+  function openOptOut(config) {
+    if (document.getElementById("cwgt-overlay")) return;
+    let optOut = config.content.optOut;
+
+    let overlay = document.createElement("div");
+    overlay.id = "cwgt-overlay";
+    overlay.className = "cwgt-overlay cwgt-overlay--center";
+
+    let popup = document.createElement("div");
+    popup.className = "cwgt-popup cwgt-popup--center cwgt-popup--optout";
+    popup.setAttribute("role", "dialog");
+    popup.setAttribute("aria-modal", "true");
+    popup.setAttribute("aria-label", optOut.title);
+
+    popup.innerHTML =
+      '<div class="cwgt-popup__header">' +
+      "<h2></h2>" +
+      '<button type="button" class="cwgt-popup__close" aria-label="Close">&times;</button>' +
+      "</div>" +
+      '<div class="cwgt-popup__body">' +
+      '<p class="cwgt-popup__intro cwgt-optout__desc"></p>' +
+      '<label class="cwgt-optout__check"><input type="checkbox"><span></span></label>' +
+      "</div>" +
+      '<div class="cwgt-popup__footer">' +
+      '<button type="button" class="cwgt-btn cwgt-btn--reject" data-action="cancel"></button>' +
+      '<button type="button" class="cwgt-btn cwgt-btn--save" data-action="save"></button>' +
+      "</div>";
+
+    popup.querySelector("h2").textContent = optOut.title;
+    let desc = popup.querySelector(".cwgt-optout__desc");
+    desc.textContent = optOut.description;
+    appendPolicyLink(desc, config.content.notice);
+
+    let checkbox = popup.querySelector(".cwgt-optout__check input");
+    checkbox.checked = isOptedOut(config);
+    popup.querySelector(".cwgt-optout__check span").textContent = optOut.linkLabel;
+
+    popup.querySelector('[data-action="cancel"]').textContent = optOut.cancelLabel;
+    popup.querySelector('[data-action="save"]').textContent =
+      config.content.preference.saveLabel;
+
+    // Cancel: back to wherever it was opened from (the notice is still on
+    // screen underneath, or the floating icon), without saving.
+    popup.querySelector('[data-action="cancel"]').addEventListener("click", closePopup);
+
+    // Ticked = opted out: only "necessary" stays on. Unticked: everything on.
+    popup.querySelector('[data-action="save"]').addEventListener("click", function () {
+      finishBanner(
+        checkbox.checked ? necessaryOnlyConsent(config) : allowAllConsent(config)
+      );
+    });
+
+    mountOverlay(overlay, popup);
   }
 
   function getOrCreateFloatingIcon(revisit) {
@@ -826,14 +1041,38 @@
     if (!config.content.revisit.enabled) return;
     let icon = getOrCreateFloatingIcon(config.content.revisit);
     icon.addEventListener("click", function () {
-      openPopup(config);
+      if (config.mode === "us") openOptOut(config);
+      else openPopup(config);
     });
   }
 
   function init() {
     loadStylesheet();
     loadConfig().then(function (config) {
+      general = config.general;
+
+      // Show banner off, or visitor outside the geo-target: no banner, no icon.
+      if (!general.showBanner || !isInGeoTarget(general)) return;
+
+      config.mode = consentMode(general);
       applyColors(config.colors);
+
+      // Opens the opt-out dialog (US) or the preference centre (GDPR),
+      // whether or not the visitor has chosen yet. Used by the dashboard's
+      // "Do Not Sell" footer snippet: onclick='revisitCkyConsent()', and by
+      // any element with a data-cky-revisit attribute.
+      function revisit() {
+        if (config.mode === "us") openOptOut(config);
+        else openPopup(config);
+      }
+      window.revisitCkyConsent = revisit;
+      document.addEventListener("click", function (e) {
+        let link = e.target.closest && e.target.closest("[data-cky-revisit]");
+        if (!link) return;
+        e.preventDefault();
+        revisit();
+      });
+
       if (!getConsent()) {
         showBanner(config);
       }
